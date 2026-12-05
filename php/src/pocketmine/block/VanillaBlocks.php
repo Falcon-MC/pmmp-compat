@@ -66,6 +66,7 @@ final class VanillaBlocks{
         "red_nether_bricks" => "red_nether_brick",
         "dried_kelp" => "dried_kelp_block",
         "cobweb" => "web",
+        "dead_bush" => "deadbush",
         "sugarcane" => "reeds",
         "nether_portal" => "portal",
         "glowing_obsidian" => "glowingobsidian",

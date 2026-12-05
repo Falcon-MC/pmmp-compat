@@ -31,6 +31,7 @@ final class VanillaItems{
         "melon" => "melon_slice",
         "scute" => "turtle_scute",
         "slimeball" => "slime_ball",
+        "redstone_dust" => "redstone",
         "bottle_o_enchanting" => "experience_bottle",
     ];
 
