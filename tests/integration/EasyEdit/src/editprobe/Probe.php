@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace editprobe;
 
+use platz1de\EasyEdit\world\HeightMapCache;
 use pmmpcompat\world\ChunkEdit;
 use pocketmine\block\VanillaBlocks;
 use pocketmine\event\Listener;
@@ -19,6 +20,12 @@ final class Probe extends PluginBase implements Listener{
     }
 
     public function onJoin(PlayerJoinEvent $event) : void{
+        $this->getScheduler()->scheduleDelayedTask(new ClosureTask(function() : void{
+            $ignore = HeightMapCache::getIgnore();
+            self::require(in_array(VanillaBlocks::STONE()->getStateId(), $ignore, true), 'Terrain filter dropped a known block');
+            self::require(in_array(VanillaBlocks::AIR()->getStateId(), $ignore, true), 'Terrain filter must ignore air');
+            $this->getLogger()->info('Terrain filter retains known blocks');
+        }), 60);
         $player = $event->getPlayer();
         $this->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use ($player) : void{
             $server = $this->getServer();

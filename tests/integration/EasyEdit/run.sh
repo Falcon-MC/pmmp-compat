@@ -13,7 +13,7 @@ php_cli="${PHP:-php}"
 "$php_cli" -d phar.readonly=0 "$root/scripts/patch-easyedit.php" "$3" "$plugin/plugins/EasyEdit.phar"
 "$php_cli" -r 'echo (new Phar($argv[1]))["resources/config.yml"]->getContent();' "$3" \
     | sed -e 's/^download-data: true$/download-data: false/' \
-        -e 's/^terrain-ignored-blocks:.*/terrain-ignored-blocks: ["missing_probe_tag"]/' \
+        -e 's/^terrain-ignored-blocks:.*/terrain-ignored-blocks: ["minecraft:stone", "missing_probe_tag"]/' \
         > "$plugin/plugin_data/EasyEdit/config.yml"
 port="${PMMP_COMPAT_TEST_PORT:-19580}"
 printf 'server-port=%s\nserver-portv6=%s\nonline-mode=false\n' "$port" "$((port + 1))" > "$work/server.properties"
@@ -23,7 +23,8 @@ if ! "${PYTHON:-python3}" "$root/scripts/run-test-server.py" "$1" "$work" "$log"
     || ! grep -F 'Terrain snapshot and rejection checks passed' "$log" \
     || ! grep -F 'EasyEdit selection and fill passed' "$log" \
     || ! grep -F 'EasyEdit undo passed' "$log" \
-    || grep -Fq 'must not be accessed before initialization' "$log"; then
+    || ! grep -Fq 'Terrain filter retains known blocks' "$log" \
+    || grep -Eq 'must not be accessed before initialization|was called off the main thread' "$log"; then
     cat "$log"
     exit 1
 fi

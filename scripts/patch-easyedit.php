@@ -41,14 +41,132 @@ try {
     $phar = new Phar($temporary);
     $phar->startBuffering();
 
-    // A worker can access its logger even when the main plugin singleton is unavailable there.
+    // The resource reply already returns to the server thread with the resolved block-tag tables.
+    // Send the final filter back as IDs before the editor starts processing queued tasks.
+    replaceEasyEditCode($phar, 'world/HeightMapCache.php',
+        'private static array $ignore;', 'private static ?array $ignore = null;');
     replaceEasyEditCode($phar, 'world/HeightMapCache.php', <<<'PHP'
-EasyEdit::getInstance()->getLogger()->error("Failed to load terrain-ignored-blocks, ignoring only air");
+self::$ignore = [];
+		try {
+			foreach ($ignore as $block) {
+				try {
+					$tag = BlockTagManager::getTag($block, true);
+					if ($tag instanceof BlockGroup) {
+						throw new UnexpectedValueException("Masked block groups are not supported for terrain-ignored-blocks");
+					}
+					self::$ignore = array_merge(self::$ignore, $tag->getIds());
+				} catch (UnsupportedBlockStateException) {
+					self::$ignore[] = BlockParser::getRuntime($block) >> Block::INTERNAL_STATE_DATA_BITS;
+				}
+			}
+		} catch (UnsupportedBlockStateException) {
+			EasyEdit::getInstance()->getLogger()->error("Failed to load terrain-ignored-blocks, ignoring only air");
 			self::$ignore = [BlockTypeIds::AIR];
+		}
 PHP, <<<'PHP'
-\platz1de\EasyEdit\thread\EditThread::getInstance()->getLogger()->warning("Failed to load terrain-ignored-blocks, ignoring only air");
-			self::$ignore = [Block::EMPTY_STATE_ID];
+$ids = [Block::EMPTY_STATE_ID];
+		foreach ($ignore as $block) {
+			try {
+				$tag = BlockTagManager::getTag($block, true);
+				if ($tag instanceof BlockGroup) {
+					throw new UnexpectedValueException("Masked block groups are not supported for terrain-ignored-blocks");
+				}
+				$ids = array_merge($ids, $tag->getIds());
+			} catch (UnsupportedBlockStateException) {
+				try {
+					$ids[] = BlockParser::getRuntime($block) >> Block::INTERNAL_STATE_DATA_BITS;
+				} catch (UnsupportedBlockStateException | \pocketmine\data\bedrock\block\BlockStateDeserializeException) {
+					EasyEdit::getInstance()->getLogger()->warning("Unknown terrain-ignored-blocks entry: " . $block);
+				}
+			}
+		}
+		self::setIgnore(array_values(array_unique($ids)));
 PHP);
+    replaceEasyEditCode($phar, 'world/HeightMapCache.php', <<<'PHP'
+return self::$ignore;
+	}
+PHP, <<<'PHP'
+return self::$ignore ?? [Block::EMPTY_STATE_ID];
+	}
+
+	/** @param int[] $ids */
+	public static function setIgnore(array $ids): void
+	{
+		self::$ignore = $ids;
+		self::prepare();
+	}
+
+	public static function awaitIgnore(): void
+	{
+		$thread = \platz1de\EasyEdit\thread\EditThread::getInstance();
+		while (self::$ignore === null) {
+			$thread->checkExecution();
+			$thread->waitForData();
+		}
+	}
+PHP);
+    replaceEasyEditCode($phar, 'utils/ConfigManager.php',
+        'HeightMapCache::loadIgnore(self::$terrainIgnored);', 'HeightMapCache::awaitIgnore();');
+    replaceEasyEditCode($phar, 'thread/output/ResourceData.php', <<<'PHP'
+BlockStateConvertor::loadResourceData($stream->getString(), $stream->getString());
+		BedrockStatePreprocessor::loadResourceData($stream->getString());
+		BlockTagManager::loadResourceData($stream->getString());
+		TileConvertor::load($stream->getLong());
+		HeightMapCache::loadIgnore(ConfigManager::getTerrainIgnored());
+PHP, <<<'PHP'
+try {
+			BlockStateConvertor::loadResourceData($stream->getString(), $stream->getString());
+			BedrockStatePreprocessor::loadResourceData($stream->getString());
+			BlockTagManager::loadResourceData($stream->getString());
+			TileConvertor::load($stream->getLong());
+			HeightMapCache::loadIgnore(ConfigManager::getTerrainIgnored());
+		} finally {
+			\platz1de\EasyEdit\thread\input\TerrainIgnoreInputData::sendIds(HeightMapCache::getIgnore());
+		}
+PHP);
+    $phar['src/platz1de/EasyEdit/thread/input/TerrainIgnoreInputData.php'] = <<<'PHP'
+<?php
+
+namespace platz1de\EasyEdit\thread\input;
+
+use platz1de\EasyEdit\utils\ExtendedBinaryStream;
+use platz1de\EasyEdit\world\HeightMapCache;
+
+final class TerrainIgnoreInputData extends InputData
+{
+	/** @var int[] */
+	private array $ids = [];
+
+	/** @param int[] $ids */
+	public static function sendIds(array $ids): void
+	{
+		$data = new self();
+		$data->ids = $ids;
+		$data->send();
+	}
+
+	public function putData(ExtendedBinaryStream $stream): void
+	{
+		$stream->putInt(count($this->ids));
+		foreach ($this->ids as $id) {
+			$stream->putLong($id);
+		}
+	}
+
+	public function parseData(ExtendedBinaryStream $stream): void
+	{
+		$count = $stream->getInt();
+		for ($index = 0; $index < $count; ++$index) {
+			$this->ids[] = $stream->getLong();
+		}
+	}
+
+	public function handle(): void
+	{
+		HeightMapCache::setIgnore($this->ids);
+	}
+}
+PHP;
 
     replaceEasyEditCode($phar, 'environment/MainThreadHandler.php', <<<'PHP'
 $c = clone $c;
