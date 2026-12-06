@@ -252,6 +252,14 @@ final class Bridge{
                 return;
             }
             $event = self::$inFlight[$handle]['event'];
+            // A native listener may have changed cancellation since the previous PocketMine priority.
+            if($priority !== EventPriority::LOWEST && $event instanceof Cancellable){
+                if(falcon_event_is_cancelled($handle)){
+                    $event->cancel();
+                }else{
+                    $event->uncancel();
+                }
+            }
             $last = $priority === EventPriority::HIGHEST;
             self::callListeners($event, $priority);
             if($last){
